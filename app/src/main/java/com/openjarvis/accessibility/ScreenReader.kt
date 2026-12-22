@@ -4,12 +4,10 @@ import android.content.Context
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.ArrayDeque
 
-class ScreenReader(private val service: JarvisAccessibilityService? = null) {
-
-    constructor(context: Context) : this(JarvisAccessibilityService.instance)
+class ScreenReader(private val context: Context? = null) {
 
     private val activeService: JarvisAccessibilityService?
-        get() = service ?: JarvisAccessibilityService.instance
+        get() = (context as? JarvisAccessibilityService) ?: JarvisAccessibilityService.instance
 
     fun extractAllText(): String {
         val rootNode = activeService?.rootInActiveWindow ?: return ""
