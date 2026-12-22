@@ -92,7 +92,7 @@ fun executeTask(cleanCommand: String) {
                     when (sanitized) {
                         is PromptSanitizer.SanitizeResult.Rejected -> {
                             _state.value = AgentState.Error(sanitized.reason)
-                            return@taskMutex.withLock
+                            return@withLock
                         }
                         is PromptSanitizer.SanitizeResult.Suspicious -> {
                             _state.value = AgentState.Running("analyzing...")
@@ -186,9 +186,10 @@ fun executeTask(cleanCommand: String) {
                         graphifyRepo.logTask(cleanCommand, "failed: $msg", "", 0)
                     }
                 )
-            } catch (e: Exception) {
-                _state.value = AgentState.Error(e.message ?: "Unknown error")
-                graphifyRepo.logTask(cleanCommand, "failed: ${e.message}", "", 0)
+                } catch (e: Exception) {
+                    _state.value = AgentState.Error(e.message ?: "Unknown error")
+                    graphifyRepo.logTask(cleanCommand, "failed: ${e.message}", "", 0)
+                }
             }
         }
     }

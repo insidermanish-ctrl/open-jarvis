@@ -19,51 +19,52 @@ class AutomationManager(private val context: Context) {
     val automationsFlow: StateFlow<List<Automation>> = _automationsFlow
     
     suspend fun loadAutomations() {
-        _automationsFlow.value = dao.getAll()
+        _automationsFlow.value = dao.getAll().map { it.toDomain() }
     }
     
     suspend fun createAutomation(automation: Automation): String = withContext(Dispatchers.IO) {
-        dao.insert(automation)
+        dao.insert(automation.toEntity())
         
         scheduleAutomation(automation)
         
-        _automationsFlow.value = dao.getAll()
+        _automationsFlow.value = dao.getAll().map { it.toDomain() }
         automation.id
     }
     
     suspend fun updateAutomation(automation: Automation) = withContext(Dispatchers.IO) {
-        dao.update(automation)
+        dao.update(automation.toEntity())
         cancelAutomation(automation.id)
         
         if (automation.enabled) {
             scheduleAutomation(automation)
         }
         
-        _automationsFlow.value = dao.getAll()
+        _automationsFlow.value = dao.getAll().map { it.toDomain() }
     }
     
     suspend fun deleteAutomation(id: String) = withContext(Dispatchers.IO) {
         cancelAutomation(id)
         dao.delete(id)
-        _automationsFlow.value = dao.getAll()
+        _automationsFlow.value = dao.getAll().map { it.toDomain() }
     }
     
     suspend fun toggleAutomation(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
-        val automation = dao.getById(id) ?: return@withContext
-        val updated = automation.copy(enabled = enabled)
+        val entity = dao.getById(id) ?: return@withContext
+        val updated = entity.copy(enabled = enabled)
         dao.update(updated)
+        val domain = updated.toDomain()
         
         if (enabled) {
-            scheduleAutomation(updated)
+            scheduleAutomation(domain)
         } else {
             cancelAutomation(id)
         }
         
-        _automationsFlow.value = dao.getAll()
+        _automationsFlow.value = dao.getAll().map { it.toDomain() }
     }
     
     suspend fun runNow(id: String) = withContext(Dispatchers.IO) {
-        val automation = dao.getById(id) ?: return@withContext
+        val automation = dao.getById(id)?.toDomain() ?: return@withContext
         executeAutomation(automation)
     }
     
@@ -123,8 +124,19 @@ class AutomationManager(private val context: Context) {
             }
         }
         
-        WorkManager.getInstance(context)
-            .enqueueUniqueWork(automation.id, ExistingWorkPolicy.REPLACE, request)
+        val workManager = WorkManager.getInstance(context)
+        when (request) {
+            is PeriodicWorkRequest -> workManager.enqueueUniquePeriodicWork(
+                automation.id,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request
+            )
+            is OneTimeWorkRequest -> workManager.enqueueUniqueWork(
+                automation.id,
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
+        }
     }
     
     private fun cancelAutomation(id: String) {
@@ -143,7 +155,7 @@ class AutomationManager(private val context: Context) {
             lastResult = result,
             runCount = automation.runCount + 1
         )
-        dao.update(updated)
+        dao.update(updated.toEntity())
     }
     
     private fun calculateDelay(targetHour: Int, targetMinute: Int): Long {
@@ -220,5 +232,49 @@ class AutomationManager(private val context: Context) {
         data class Weekly(val dayOfWeek: Int, val hour: Int, val minute: Int) : AutomationSchedule()
         data class Interval(val intervalMs: Long) : AutomationSchedule()
         data class Once(val atMs: Long) : AutomationSchedule()
+    }
+
+    private fun Automation.toEntity(): AutomationEntity {
+        return when (val s = schedule) {
+            is AutomationSchedule.Daily -> AutomationEntity(
+                id = id, name = name, command = command,
+                scheduleType = "DAILY", scheduleHour = s.hour, scheduleMinute = s.minute,
+                enabled = enabled, lastRun = lastRun, lastResult = lastResult, runCount = runCount
+            )
+            is AutomationSchedule.Weekly -> AutomationEntity(
+                id = id, name = name, command = command,
+                scheduleType = "WEEKLY", scheduleDayOfWeek = s.dayOfWeek, scheduleHour = s.hour, scheduleMinute = s.minute,
+                enabled = enabled, lastRun = lastRun, lastResult = lastResult, runCount = runCount
+            )
+            is AutomationSchedule.Interval -> AutomationEntity(
+                id = id, name = name, command = command,
+                scheduleType = "INTERVAL", scheduleIntervalMs = s.intervalMs,
+                enabled = enabled, lastRun = lastRun, lastResult = lastResult, runCount = runCount
+            )
+            is AutomationSchedule.Once -> AutomationEntity(
+                id = id, name = name, command = command,
+                scheduleType = "ONCE", scheduleIntervalMs = s.atMs,
+                enabled = enabled, lastRun = lastRun, lastResult = lastResult, runCount = runCount
+            )
+        }
+    }
+
+    private fun AutomationEntity.toDomain(): Automation {
+        val schedule = when (scheduleType) {
+            "DAILY" -> AutomationSchedule.Daily(scheduleHour, scheduleMinute)
+            "WEEKLY" -> AutomationSchedule.Weekly(scheduleDayOfWeek, scheduleHour, scheduleMinute)
+            "ONCE" -> AutomationSchedule.Once(scheduleIntervalMs)
+            else -> AutomationSchedule.Interval(if (scheduleIntervalMs > 0) scheduleIntervalMs else 60 * 60 * 1000L)
+        }
+        return Automation(
+            id = id,
+            name = name,
+            command = command,
+            schedule = schedule,
+            enabled = enabled,
+            lastRun = lastRun,
+            lastResult = lastResult,
+            runCount = runCount
+        )
     }
 }
