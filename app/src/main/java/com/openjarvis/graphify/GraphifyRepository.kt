@@ -237,6 +237,32 @@ class GraphifyRepository(context: Context) {
         }
     }
     
+    suspend fun logProviderFailure(providerName: String, error: String) = withContext(Dispatchers.IO) {
+        val existing = providerNodeDao.getByName(providerName)
+        if (existing != null) {
+            providerNodeDao.incrementUse(existing.id)
+        }
+        taskNodeDao.insert(
+            TaskNode(
+                command = "provider:$providerName",
+                result = "failed: $error",
+                providerUsed = providerName,
+                latencyMs = 0L
+            )
+        )
+    }
+
+    suspend fun logNotification(summary: String) = withContext(Dispatchers.IO) {
+        taskNodeDao.insert(
+            TaskNode(
+                command = "notification",
+                result = summary,
+                providerUsed = null,
+                latencyMs = 0L
+            )
+        )
+    }
+
     data class ProviderStats(
         val name: String,
         val useCount: Int,

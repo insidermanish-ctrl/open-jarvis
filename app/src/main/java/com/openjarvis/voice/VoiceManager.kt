@@ -7,6 +7,7 @@ import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -168,6 +169,10 @@ class VoiceManager(private val context: Context) {
         if (_state.value is VoiceState.Result || _state.value is VoiceState.Error) {
             _state.value = VoiceState.Idle
         }
+    }
+
+    fun initialize() {
+        // Engines are initialized lazily in constructor
     }
 
     fun release() {

@@ -17,7 +17,8 @@ data class Action(
     val timeoutMs: Long = 3000L,
     val message: String? = null,
     val prompt: String? = null,
-    val outputKey: String? = null
+    val outputKey: String? = null,
+    val description: String? = null
 ) {
     companion object {
         const val OPEN_APP = "open_app"
